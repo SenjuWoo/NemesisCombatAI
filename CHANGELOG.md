@@ -1,5 +1,11 @@
 # Changelog
 
+## Repository (2026-11-25)
+
+Documentation only; the plugin, styles plugin, INIs and installer are unchanged (still 3.0.9).
+
+- README rebuilt around a cover image and two real terminal shots (host policy tests, assertion self-test, version block, package gate and release archive), with install steps, a settings table and a flow diagram.
+
 ## 3.0.9
 
 Smarter and lighter.
