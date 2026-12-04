@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -58,6 +59,7 @@ namespace
     {
         float applied = 0.0F;                 // Confidence delta currently on the actor, owned by us
         bool lastStand = false;
+        RoutLatch rout;                       // keeps a rout from flipping with every re-evaluation
         Clock::time_point next{};
         Clock::time_point leaderDownUntil{};
         std::vector<Clock::time_point> casualties;
@@ -74,7 +76,8 @@ namespace
     {
         bool casterTiers = true;   // regrade pure-caster combat styles by level (needs NemesisCombatAI_Styles.esp)
         bool gripTiers = false;    // Dynamic Grip only for schooled fighters (For Honor masters are always excluded)
-        bool debug = false;        // Debug=1: every verdict and release goes to the log, not only the first 25
+        bool debug = false;        // Debug=1: every verdict and release, plus a 4 s heartbeat line per tracked fighter
+        float masterLevel = kForHonorMasterLevel;  // ForHonorMasterLevel: For Honor's own level gate for non-uniques
         Fleeing fleeing = Fleeing::Rare;  // Fleeing=never|rare|often: how readily enemies may be pushed into running
         std::vector<std::pair<std::string, RE::FormID>> extraCasterStyles;  // CasterStyle=Plugin.esp|HexFormID
     } g_cfg;
@@ -100,6 +103,13 @@ namespace
     std::atomic<std::size_t> g_trackedCount{ 0 };
     std::atomic<bool> g_ready{ false };
     Clock::time_point g_lastSweep{};
+    const Clock::time_point g_epoch = Clock::now();
+
+    // Seconds since the plugin loaded, the clock RoutLatch runs on.
+    float Seconds(Clock::time_point when)
+    {
+        return std::chrono::duration<float>(when - g_epoch).count();
+    }
 
     struct FactionRule { RE::FormID id; Doctrine doctrine; int priority; };
     // Vanilla Skyrim.esm factions, FormIDs verified against the installed master.
@@ -219,6 +229,11 @@ namespace
                     g_cfg.gripTiers = on;
                 } else if (key == "debug") {
                     g_cfg.debug = on;
+                } else if (key == "forhonormasterlevel") {
+                    char* end = nullptr;
+                    const long level = std::strtol(value.c_str(), &end, 10);
+                    if (end != value.c_str() && *end == '\0' && level >= 1 && level <= 255) g_cfg.masterLevel = static_cast<float>(level);
+                    else spdlog::warn("{}: ForHonorMasterLevel='{}' is not a level from 1 to 255, keeping {:.0f}", file.filename().string(), value, g_cfg.masterLevel);
                 } else if (key == "fleeing") {
                     if (const auto mode = ParseFleeing(flag)) g_cfg.fleeing = *mode;
                     else spdlog::warn("{}: Fleeing='{}' is not never/rare/often (or 0/1/2), keeping {}", file.filename().string(), value, FleeingName(g_cfg.fleeing));
@@ -240,8 +255,9 @@ namespace
             spdlog::default_logger()->set_level(spdlog::level::debug);
             spdlog::default_logger()->flush_on(spdlog::level::debug);
         }
-        spdlog::info("config: casterTiers={} gripTiers={} fleeing={} debug={} extraCasterStyles={}", g_cfg.casterTiers, g_cfg.gripTiers,
-            FleeingName(g_cfg.fleeing), g_cfg.debug, g_cfg.extraCasterStyles.size());
+        spdlog::info("config: casterTiers={} gripTiers={} fleeing={} forHonorMasterLevel={:.0f} debug={} extraCasterStyles={}",
+            g_cfg.casterTiers, g_cfg.gripTiers, FleeingName(g_cfg.fleeing), g_cfg.masterLevel, g_cfg.debug,
+            g_cfg.extraCasterStyles.size());
     }
 
     float Value(const RE::TESGlobal* g, float fallback)
@@ -280,9 +296,18 @@ namespace
         RaceTraits traits;
         if (race) {
             traits = { RaceHas(race, "ActorTypeNPC"sv), RaceHas(race, "ActorTypeUndead"sv), RaceHas(race, "ActorTypeDaedra"sv),
-                RaceHas(race, "ActorTypeDwarven"sv), RaceHas(race, "Vampire"sv) };
+                RaceHas(race, "ActorTypeDwarven"sv), RaceHas(race, "Vampire"sv), RaceHas(race, "ActorTypeAnimal"sv) };
         }
         return g_raceTraits.emplace(race, traits).first->second;
+    }
+
+    // A weapon master is a fighter that really plays For Honor's movesets: its perk plus the gate For Honor's own
+    // animation files apply (named unique, or the level in ForHonorMasterLevel). The perk alone is only a candidate.
+    bool IsMaster(RE::Actor* actor)
+    {
+        if (!g_int.masterPerk || !actor->HasPerk(g_int.masterPerk)) return false;
+        const auto base = actor->GetActorBase();
+        return ForHonorMaster(true, base && base->IsUnique(), static_cast<float>(actor->GetLevel()), g_cfg.masterLevel);
     }
 
     // Who the actor is: doctrine and rank from factions, titles from its name and combat style, skill and gear from stats.
@@ -310,7 +335,7 @@ namespace
             return false;
         });
 
-        p.master = g_int.masterPerk && actor->HasPerk(g_int.masterPerk);
+        p.master = IsMaster(actor);
         // The current race, not the base's: a vampire lord or a werewolf is judged as what it is right now.
         const RaceTraits& race = TraitsOf(actor->GetRace());
         p.person = race.person;
@@ -336,7 +361,7 @@ namespace
     {
         const auto player = RE::PlayerCharacter::GetSingleton();
         if (!actor || actor == player || actor->IsDead() || actor->IsChild() || !actor->Is3DLoaded()) return false;
-        if (RaceHas(actor->GetActorBase(), "ActorTypeAnimal"sv)) return false;  // animals keep their own nerve
+        if (const auto base = actor->GetActorBase(); base && TraitsOf(base->race).animal) return false;  // animals keep their own nerve
         if (s.skipFollower && IsPlayerSide(actor)) return false;
         if (s.skipEssential && actor->IsEssential()) return false;
         if (s.skipUnique) {
@@ -452,7 +477,7 @@ namespace
     // every fighter that enters combat, before any eligibility filter (named uniques and followers included).
     void GuardMaster(RE::Actor* actor)
     {
-        if (actor && !actor->IsPlayerRef() && g_int.masterPerk && g_int.gripBlock && actor->HasPerk(g_int.masterPerk)) SetGripBlock(actor, true, "For Honor master", true);  // never the player
+        if (actor && !actor->IsPlayerRef() && g_int.gripBlock && IsMaster(actor)) SetGripBlock(actor, true, "For Honor master", true);  // never the player
     }
 
     // Friends and foes in range, plus whether a clearly more capable friend stands nearby.
@@ -493,6 +518,10 @@ namespace
         sit.situational = s.situational;
         sit.lastStand = s.lastStand;
         sit.lastStandActive = t.lastStand;
+        const float nowSeconds = Seconds(Clock::now());
+        if (!s.group) t.rout.Reset();  // Group Morale switched off: no rout to remember
+        sit.routHeld = t.rout.Held(nowSeconds);
+        sit.routLocked = t.rout.Locked(nowSeconds);
         sit.foes = 0;
         Scan(actor, Intellect(profile), s.gear, sit);
         sit.foes = std::max(sit.foes, 1U);
@@ -511,6 +540,7 @@ namespace
         }
 
         const Mind mind = Think(profile, sit);
+        t.rout.Record(mind.routed, nowSeconds);
         // One decision for both cases. The settings files are read once at startup, so there is no "option switched
         // off" moment to react to here; releasing on that guess is what stripped For Honor masters in 3.0.3-3.0.5.
         if (g_int.gripBlock && (g_cfg.gripTiers || profile.master)) {
@@ -535,7 +565,7 @@ namespace
                 actor->GetActorValue(RE::ActorValue::kConfidence), base, mind.routed);
             t.applied = wanted;
         }
-        if (t.applied < 0.0F) ScheduleRecheck();  // a negative shift fades with time, so look again soon
+        if (t.applied < 0.0F || g_cfg.debug) ScheduleRecheck();  // a negative shift fades with time, so look again soon
     }
 
     // Opportunistic cleanup instead of polling: runs from event handlers at most every few seconds.
@@ -598,6 +628,7 @@ namespace
             if (!actor || id == dyingId || actor->IsDead() || dying->IsHostileToActor(actor)) continue;
             if (actor->GetPosition().GetSquaredDistance(dying->GetPosition()) > kRadiusSq) continue;
             t.casualties.push_back(now);
+            t.rout.NewLoss();  // a rallied fighter may break again when someone else falls
             if (t.casualties.size() > 8) t.casualties.erase(t.casualties.begin());
             const float mine = Intellect(BuildProfile(actor, s.gear));
             if (TierOf(dyingIntellect) >= Tier::Veteran && dyingIntellect > mine + 0.15F) t.leaderDownUntil = now + kCasualtyWindow;
@@ -631,9 +662,19 @@ namespace
     {
         if (!s.enabled) return;
         for (auto& [id, t] : g_tracked) {
-            if (t.applied >= 0.0F) continue;
-            if (const auto actor = ActorById(id); actor && actor->IsInCombat()) Evaluate(id, actor, t, s);
+            const auto actor = ActorById(id);
+            if (!actor || !actor->IsInCombat()) continue;
+            if (t.applied < 0.0F) Evaluate(id, actor, t, s);
+            if (g_cfg.debug) {
+                // Heartbeat: what the engine holds for this fighter right now, so a log shows a fight as a timeline.
+                const auto* controller = actor->combatController;
+                spdlog::debug("hb {:08X} ({}) av={:.2f} applied={:+.2f} routed={} fleeing={} health={:.2f} style={:08X}", id, NameOf(actor),
+                    actor->GetActorValue(RE::ActorValue::kConfidence), t.applied, t.rout.routed,
+                    controller && controller->state ? controller->IsFleeing() : false, HealthFraction(actor),
+                    controller && controller->combatStyle ? controller->combatStyle->GetFormID() : 0);
+            }
         }
+        if (g_cfg.debug && !g_tracked.empty()) ScheduleRecheck();
     }
 
     void ScheduleRecheck()
@@ -741,8 +782,8 @@ namespace
         for (const auto local : Styles::kBossStyles) {
             if (const auto style = data->LookupForm<RE::TESCombatStyle>(local, Styles::kPlugin)) g_bossStyles.insert(style->GetFormID());
         }
-        spdlog::info("integrations: For Honor master perk {}, Dynamic Grip blacklist {}", g_int.masterPerk ? "found" : "absent",
-            g_int.gripBlock ? "found" : "absent");
+        spdlog::info("integrations: For Honor master perk {} (master = perk and unique or level {:.0f}+), Dynamic Grip blacklist {}",
+            g_int.masterPerk ? "found" : "absent", g_cfg.masterLevel, g_int.gripBlock ? "found" : "absent");
         return g_forms.enabled != nullptr;  // without the master toggle the layer stays off
     }
 

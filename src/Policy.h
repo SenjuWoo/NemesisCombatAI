@@ -41,7 +41,19 @@ namespace NCAI
         bool daedra = false;    // ActorTypeDaedra
         bool construct = false; // ActorTypeDwarven
         bool vampire = false;   // Vampire
+        bool animal = false;    // ActorTypeAnimal: wolves, bears, sabre cats keep their own nerve
     };
+
+    // For Honor in Skyrim BFCO marks candidates with a perk, but its animation files only give a fighter the
+    // movesets when it is also a named unique or at least this level (every OAR entry that tests the perk carries
+    // that second gate). A perk holder below the gate fights with ordinary animations and is not a master.
+    inline constexpr float kForHonorMasterLevel = 50.0F;
+
+    [[nodiscard]] constexpr bool ForHonorMaster(bool a_hasPerk, bool a_unique, float a_level,
+        float a_gate = kForHonorMasterLevel) noexcept
+    {
+        return a_hasPerk && (a_unique || a_level >= a_gate);
+    }
 
     // The dead, the daedric and the mechanical do not know fear, whatever faction they are in; a vampire or a dremora
     // without a known faction still fights like one. Otherwise the faction decides.
@@ -126,6 +138,8 @@ namespace NCAI
         float foeLevel = 1.0F;     // level of the current target
         bool foeRanged = false;
         bool lastStandActive = false; // previous verdict, gives the rage an exit threshold
+        bool routHeld = false;     // this fighter broke moments ago and is still committed to running (RoutLatch)
+        bool routLocked = false;   // it rallied recently: nothing but a new death breaks it again (RoutLatch)
         bool groupAware = true;
         bool situational = true;
         bool lastStand = true;
@@ -138,6 +152,35 @@ namespace NCAI
         float confidenceShift = 0.0F; // added to the actor's authored Confidence
         bool lastStand = false;
         bool routed = false;         // the pack is breaking: the only case that may push an enemy into running
+    };
+
+    // A rout is a decision, not a reading. Without memory it flips with every re-evaluation: fighters who run leave
+    // each other's sight, "nobody beside me" ends the rout, they turn back, and the leader's death (still recent)
+    // breaks them again, so a pack alternates between fleeing and attacking and ends up standing still. The latch
+    // gives the decision two lifetimes: once broken a fighter keeps running for kHold seconds whatever it sees, and
+    // once it rallies it stays in the fight for kLock seconds unless someone else dies beside it.
+    // Times are seconds on any steady clock.
+    struct RoutLatch
+    {
+        static constexpr float kHold = 12.0F;
+        static constexpr float kLock = 30.0F;
+
+        bool routed = false;
+        float holdUntil = 0.0F;
+        float lockUntil = 0.0F;
+
+        [[nodiscard]] bool Held(float a_now) const noexcept { return routed && a_now < holdUntil; }
+        [[nodiscard]] bool Locked(float a_now) const noexcept { return !routed && a_now < lockUntil; }
+
+        // Store the verdict Think() reached with Held()/Locked() in its Situation.
+        void Record(bool a_routed, float a_now) noexcept
+        {
+            if (a_routed && (!routed || a_now >= holdUntil)) holdUntil = a_now + kHold;  // broke, or still breaking
+            if (!a_routed && routed) lockUntil = a_now + kLock;                          // rallied
+            routed = a_routed;
+        }
+        void NewLoss() noexcept { lockUntil = 0.0F; }  // a friend just died: the rally promise is off
+        void Reset() noexcept { *this = {}; }
     };
 
     inline float Bounded(float value, float low, float high, float fallback)
@@ -250,8 +293,11 @@ namespace NCAI
         // A pack breaks; a lone survivor does not (nobody to run with, and a chase is no fun for the player). Only
         // untrained people rout, and only when their leader fell or they are visibly losing the crowd - and a leader
         // still standing beside them holds the line: kill the chief to break the band.
-        mind.routed = s.groupAware && p.person && mind.tier == Tier::Rabble && !Fearless(p.doctrine) && s.allies > 0
+        const bool mayRout = s.groupAware && p.person && mind.tier == Tier::Rabble && !Fearless(p.doctrine);
+        const bool breaking = s.allies > 0
             && (s.leaderDown || (!s.leaderNear && s.casualties >= 2 && s.allies < s.casualties));
+        // The latch (see RoutLatch) keeps a fighter that just broke running, and one that just rallied fighting.
+        mind.routed = mayRout && (s.routHeld || (breaking && !s.routLocked));
         if (mind.routed) shift = std::min(shift, -2.5F);
 
         // Experienced fighters turn desperate instead of breaking; the rage ends once they recover.

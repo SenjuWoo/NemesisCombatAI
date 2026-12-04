@@ -1,4 +1,4 @@
-Nemesis Combat AI 3.0.9
+Nemesis Combat AI 3.1.0
 
 Gives enemies a brain: nerve, morale and tactics that depend on who they are and what is happening around them.
 Movesets, attacks and animations are NOT touched: For Honor In Skyrim BFCO owns movesets, NPC Spell Variance owns
@@ -15,8 +15,9 @@ REQUIREMENTS
             writing engine fields at the older layout's offsets. No Visual C++ redistributable is needed: the runtime
             is linked statically. VR is not supported.
   For the tiered combat styles: SkyPatcher.   For the in-game menu: SkyUI + MCM Helper.
-  Optional: Dynamic Grip, For Honor In Skyrim BFCO (both detected automatically), KID (only tags weapons and
-            armor with keywords that other mods may use; Nemesis itself no longer needs it).
+  Optional: Dynamic Grip, For Honor In Skyrim BFCO (both detected automatically).
+            KID is no longer used: 3.1.0 removed NemesisCombatAI_KID.ini (nothing read its keywords). A mod manager
+            removes it on update; after a manual install delete Data\NemesisCombatAI_KID.ini yourself.
 
 INSTALL / UPDATE
   Install the archive with your mod manager. The installer detects what you have and tells you on its last
@@ -46,7 +47,10 @@ SETTINGS
   In game: Mod Configuration Menu > Nemesis Combat AI.
   Files: Data/SKSE/Plugins/NemesisCombatAI.d/*.ini  (Fleeing=never/rare/often, CasterTiers=0/1, GripTiers=0/1, Debug=0/1, and
   CasterStyle=Plugin.esp|HexFormID to grade another mod's caster style). Later file names win; add your own file
-  instead of editing the shipped ones. Debug=1 writes every verdict and release to the log instead of the first 25.
+  instead of editing the shipped ones. Debug=1 writes every verdict and release to the log instead of the first 25,
+  plus one line per tracked enemy every 4 seconds (Confidence, routed, fleeing, health, combat style) so a report
+  shows the fight as a timeline. ForHonorMasterLevel=50 is the level from which For Honor gives a non-unique perk
+  holder its movesets; change it only if you changed that level in For Honor.
   A key the plugin does not know is reported in the log.
 
 UPDATING FROM 3.0.0 - 3.0.2
@@ -80,9 +84,12 @@ TESTING STATUS
   Built from source, host-tested and tool-validated. 3.0.7 was started on Skyrim AE 1.6.1170 with SKSE 2.2.8 and a
   333-plugin load order: it loaded, read its settings, found For Honor and Dynamic Grip, graded casters, went through
   a save load and excluded a For Honor master from Dynamic Grip, with no error line and no crash. 3.0.8 changes only
-  when an enemy may run away, and 3.0.9 adds race-aware doctrine, the leader rule and lighter event handling; both
-  are covered by host tests (including a sweep of 233,280 fighter/fight combinations) but have not been started in
-  the game. Gameplay was last played on 3.0.0.
+  when an enemy may run away, and 3.0.9 adds race-aware doctrine, the leader rule and lighter event handling; 3.0.9
+  was started on the same game build (loads, reads its settings, finds For Honor and Dynamic Grip, registers its
+  events). 3.1.0 makes a rout a single decision (no more switching between fleeing and attacking) and follows For
+  Honor's own rule for who is a weapon master. All three are covered by host tests (a sweep of 233,280 fighter/fight
+  combinations and a second-by-second rout sequence), but no fight has been played on them. Gameplay was last
+  played on 3.0.0.
   Still open: the Confidence value has not been read back in a played fight since 3.0.0, and no run on 1.7.99 or
   1.7.104 exists (those builds are declared, not tested). Long sessions, huge battles and every mod combination are
   untested. Keep the previous version's archive so you can go back, and report anything odd with the two logs.

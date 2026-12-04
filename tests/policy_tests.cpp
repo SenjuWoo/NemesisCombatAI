@@ -3,6 +3,7 @@
 #undef NDEBUG
 #include "Policy.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -439,6 +440,94 @@ int main()
         mirror.Clear();
         assert(!mirror.Contains(0x14) && !mirror.Contains(0x18));
         mirror.Remove(0x99);                                      // removing a stranger is harmless
+    }
+
+    // ---- 3.1.0: For Honor's real gate, and a rout that is decided once ----
+    {
+        // The perk alone is a candidate. For Honor plays its movesets only on named uniques and on level 50+.
+        assert(!ForHonorMaster(true, false, 20.0F));       // a level-20 Bandit Chief with the perk: ordinary animations
+        assert(ForHonorMaster(true, false, 50.0F));
+        assert(ForHonorMaster(true, true, 12.0F));         // a named unique of any level
+        assert(!ForHonorMaster(false, true, 80.0F));       // no perk, no master, whoever it is
+        assert(ForHonorMaster(true, false, 35.0F, 30.0F) && !ForHonorMaster(true, false, 35.0F, 60.0F));  // the setting moves the gate
+        // So a low-level perk holder is no longer shielded from Dynamic Grip for a moveset it never plays.
+        assert(!GripBlockWanted(false, Tier::Veteran, Doctrine::Bandit, ForHonorMaster(true, false, 20.0F)));
+        assert(GripBlockWanted(false, Tier::Veteran, Doctrine::Bandit, ForHonorMaster(true, false, 55.0F)));
+    }
+    {
+        // The reported fight: a chief dies, three untrained bandits break. Fighters that run lose sight of each
+        // other after a few seconds ("nobody beside me"), and regroup a few seconds after they stop running. The
+        // leader's death counts for 25 s. Re-evaluated once a second, like hits from a cloak spell.
+        const auto fight = [](bool latched) {
+            RoutLatch latch;
+            unsigned flips = 0, routedSeconds = 0;
+            bool was = false;
+            int scattered = 0;                              // seconds spent running (+) or standing (-)
+            unsigned allies = 2;
+            for (int second = 0; second < 90; ++second) {
+                const float now = static_cast<float>(second);
+                Situation s;
+                s.allies = allies;
+                s.leaderDown = second < 25;
+                if (latched) {
+                    s.routHeld = latch.Held(now);
+                    s.routLocked = latch.Locked(now);
+                }
+                const Mind mind = Think(Grunt(), s);
+                if (latched) latch.Record(mind.routed, now);
+                if (mind.routed != was) ++flips;
+                was = mind.routed;
+                routedSeconds += mind.routed ? 1U : 0U;
+                scattered = mind.routed ? std::max(scattered, 0) + 1 : std::min(scattered, 0) - 1;
+                if (scattered >= 3) allies = 0;             // ran far enough apart
+                if (scattered <= -3) allies = 2;            // back together
+            }
+            std::printf("rout sequence (%s): %u flips, %u s routed\n", latched ? "latched" : "3.0.9 rule", flips, routedSeconds);
+            return flips;
+        };
+        assert(fight(false) >= 6);                          // the bug: break, return, break again, over and over
+        assert(fight(true) == 2);                           // the fix: they break once and rally once
+
+        // The latch itself: committed while held, promised while locked, and a new death ends the promise.
+        RoutLatch latch;
+        assert(!latch.Held(0.0F) && !latch.Locked(0.0F));
+        latch.Record(true, 10.0F);
+        assert(latch.Held(10.0F) && latch.Held(21.9F) && !latch.Held(22.0F) && !latch.Locked(15.0F));
+        latch.Record(true, 22.0F);                          // still breaking when the hold ran out: it runs on
+        assert(latch.Held(30.0F));
+        latch.Record(false, 34.0F);                         // rallied
+        assert(!latch.Held(34.0F) && latch.Locked(34.0F) && latch.Locked(63.9F) && !latch.Locked(64.0F));
+        latch.NewLoss();
+        assert(!latch.Locked(35.0F));
+        latch.Reset();
+        assert(!latch.routed && !latch.Held(0.0F) && !latch.Locked(0.0F));
+
+        // In Think(): held keeps a lone runner running, locked keeps a rallied one fighting, and neither can make
+        // a fighter rout that never may (trained, fearless, creature, Group Morale off).
+        Situation held;
+        held.routHeld = true;                               // allies == 0: without the latch nobody routs alone
+        assert(Think(Grunt(), held).routed && Think(Grunt(), held).confidenceShift == -2.5F);
+        assert(!Think(Chief(), held).routed);
+        Profile ghoul = Grunt();
+        ghoul.doctrine = Doctrine::Undead;
+        assert(!Think(ghoul, held).routed);
+        Profile beast = Grunt();
+        beast.person = false;
+        assert(!Think(beast, held).routed);
+        held.groupAware = false;
+        assert(!Think(Grunt(), held).routed);
+        Situation locked;
+        locked.allies = 1;
+        locked.leaderDown = true;
+        assert(Think(Grunt(), locked).routed);
+        locked.routLocked = true;
+        assert(!Think(Grunt(), locked).routed);
+        // Whatever the latch says, the default setting still never takes Confidence below Average.
+        assert(WantedConfidence(4.0F, Think(Grunt(), held).confidenceShift, true, Fleeing::Rare) >= 2.0F);
+    }
+    {
+        RaceTraits wolf{ false, false, false, false, false, true };
+        assert(wolf.animal && !RaceTraits{}.animal);
     }
 
 #ifdef NCAI_SELFTEST_FAIL

@@ -19,10 +19,10 @@ Untrained enemies break only when their pack does, trained soldiers hold, vetera
 instead of breaking, and elites stay composed. Movesets, attacks and animations are never touched:
 [For Honor In Skyrim BFCO](https://www.nexusmods.com/skyrimspecialedition/mods/185459) owns movesets.
 
-**3.0.9.** Enemies run away only when a band of untrained people breaks, and never while their
-leader still stands; the undead, daedra and Dwarven constructs never lose their nerve. Load-tested
-on Skyrim AE 1.6.1170 up to 3.0.7; 3.0.8 and 3.0.9 are host-tested, not yet played, and 1.7.x is
-declared only.
+**3.1.0.** Enemies run away only when a band of untrained people breaks, never while their leader
+still stands, and a band that breaks now runs once and rallies once instead of switching between
+fleeing and attacking; the undead, daedra and Dwarven constructs never lose their nerve. Started on
+Skyrim AE 1.6.1170 (3.1.0 included); no fight has been played since 3.0.0, and 1.7.x is declared only.
 
 The mod is distributed on [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/185305)
 and as a FOMOD archive on the [releases page](https://github.com/SenjuWoo/NemesisCombatAI/releases).
@@ -34,16 +34,16 @@ This repository is its source.
 - **Enemies do not run on their own.** Vanilla bandits are Foolhardy or Brave and fight on, so any flight is this mod's doing and is kept deliberate: by default only a pack of untrained fighters can break (the leader falls, or they are losing the crowd and still have someone fighting beside them), only down to Average, and a lone survivor never runs. The lowered value is given back a few seconds later by a short timer that runs only while an enemy carries a negative shift. `Fleeing=never` switches it off.
 - **Race-aware doctrine.** Skeletons, Dwarven constructs and atronachs are fearless instead of being judged like untrained bandits, creatures never rout, and a clearly stronger friend still standing holds a losing band.
 - **Tiered combat styles.** 31 styles in a light plugin for human melee, Draugr, archers, Forsworn, bosses and mages, applied through SkyPatcher. Mages are regraded once per session by the plugin from each caster's own level and skill.
-- **For Honor wins.** An NPC that For Honor marks as a weapon master (its perk) is treated as Elite, and when Dynamic Grip is installed it is added to Dynamic Grip's own blacklist keyword so its For Honor moveset is not replaced.
+- **For Honor wins.** An NPC that plays For Honor's movesets (its perk, plus named unique or level 50+, For Honor's own rule) is treated as Elite, and when Dynamic Grip is installed it is added to Dynamic Grip's own blacklist keyword so its For Honor moveset is not replaced.
 - **Dynamic Grip support.** An optional setting lets only trained-or-better fighters, never casters, switch grips.
 - **Auto-detecting installer.** The FOMOD looks for For Honor, Dynamic Grip, NPC Spell Variance, SkyTactics, SkyUI and MCM Helper by plugin name and ships only the matching settings.
 
-![Terminal: policy_tests runs the fleeing sweep of 233280 fights with 15876 routed and passes; policy_selftest aborts on its deliberate assertion, proving assertions are compiled in; verify_version_block reads NemesisCombatAI.dll version 3.0.9 with the Address Library v5 and layout-dependent flags set](docs/presentation/screenshot-tests.png)
+![Terminal (captured on 3.0.9): policy_tests runs the fleeing sweep of 233280 fights with 15876 routed and passes; policy_selftest aborts on its deliberate assertion, proving assertions are compiled in; verify_version_block reads NemesisCombatAI.dll version 3.0.9 with the Address Library v5 and layout-dependent flags set](docs/presentation/screenshot-tests.png)
 
-![Terminal: check_package passes; make_release_zip verifies the DLL is 3.0.9 and writes a 20-entry FOMOD archive; the shipped 00-core.ini documents Fleeing rare, never and often and sets Fleeing=rare, Debug=0](docs/presentation/screenshot-package.png)
+![Terminal (captured on 3.0.9): check_package passes; make_release_zip verifies the DLL is 3.0.9 and writes a 20-entry FOMOD archive; the shipped 00-core.ini documents Fleeing rare, never and often and sets Fleeing=rare, Debug=0](docs/presentation/screenshot-package.png)
 
 Both shots come from a real local build of the tagged source. No in-game footage is published yet:
-3.0.8 and 3.0.9 have not been played (see [Status](#status)).
+no fight has been played since 3.0.0 (see [Status](#status)).
 
 ## Requirements
 
@@ -84,7 +84,8 @@ In game: Mod Configuration Menu, Nemesis Combat AI. Files:
 | `Fleeing` | `never` · `rare` (default) · `often` | How readily enemies may be pushed into running away |
 | `CasterTiers` | `0` · `1` | Regrade pure-caster combat styles by each caster's level |
 | `GripTiers` | `0` · `1` | Only Trained-or-better fighters, never casters, switch Dynamic Grip grips |
-| `Debug` | `0` · `1` | Log every verdict and release instead of the first 25 |
+| `Debug` | `0` · `1` | Log every verdict and release instead of the first 25, plus a line per tracked enemy every 4 s |
+| `ForHonorMasterLevel` | `1`-`255` (default `50`) | Level from which For Honor gives a non-unique perk holder its movesets |
 | `CasterStyle` | `Plugin.esp\|HexFormID` | Grade another mod's caster style too (one line per style) |
 
 Later file names win (put your own changes in `99-mine.ini`); unknown keys are reported in the log.
@@ -121,9 +122,9 @@ cd NemesisCombatAI
 xmake f -p windows -a x64 -m release -y
 xmake b -y                                    # plugin and host policy tests
 ./build/windows/x64/release/policy_tests.exe
-python tools/verify_version_block.py build/windows/x64/release/NemesisCombatAI.dll --expect-version 3.0.9
+python tools/verify_version_block.py build/windows/x64/release/NemesisCombatAI.dll --expect-version 3.1.0
 python tools/check_package.py
-python tools/make_release_zip.py build/windows/x64/release/NemesisCombatAI.dll ../NemesisCombatAI-3.0.9.zip --expect-version 3.0.9
+python tools/make_release_zip.py build/windows/x64/release/NemesisCombatAI.dll ../NemesisCombatAI-3.1.0.zip --expect-version 3.1.0
 ```
 
 The plugin is linked with the static C runtime, so it does not need the Visual C++ redistributable.
@@ -131,6 +132,13 @@ The build never deploys anything to your game. CI runs the same steps on every p
 `policy_selftest` build that must abort.
 
 ## Status
+
+3.1.0 fixes enemies that kept switching between running away and attacking. A rout used to be
+re-decided at every re-evaluation: runners lost sight of each other, "nobody beside me" ended the
+rout, they came back, and the leader's death (still recent) broke them again. A fighter that breaks
+now keeps running for 12 seconds whatever it sees, and once it rallies it stays in the fight for 30
+seconds unless someone else dies beside it. It also follows For Honor's own rule for who is a weapon
+master, drops the unused KID file and adds a heartbeat to the debug log.
 
 3.0.9 makes the mind race-aware and lighter. Doctrine also comes from race keywords, so skeletons,
 Dwarven constructs and atronachs (creatures with no faction the doctrine table knows) are fearless
@@ -152,8 +160,12 @@ settings files read, For Honor and Dynamic Grip found, `ready:`, casters graded
 (`co-save: 0 pending`), casters graded again, and a For Honor master excluded from Dynamic Grip. No
 error line, no crash log. No fight was played in that session.
 
-**Not verified:** 3.0.8 and 3.0.9 have not been started in the game; its fleeing rules are covered
-by host tests (including a sweep of 233,280 fighter and fight combinations). The Confidence value
+3.0.9 was started on the same build on 2026-12-04 (loads, reads its three settings files, finds For
+Honor and Dynamic Grip, registers its events); no save was loaded in that run. 3.1.0 was started the same way on the same day
+(same lines, `forHonorMasterLevel=50`), main menu only.
+
+**Not verified:** no fight has been played on 3.0.8, 3.0.9 or 3.1.0; their fleeing rules are covered
+by host tests (a sweep of 233,280 fighter and fight combinations and a modelled rout sequence stepped second by second). The Confidence value
 has not been read back in a played fight on any build after 3.0.0, and no 1.7.99/1.7.104 run
 exists. Declared compatibility for 1.7.x is not proof.
 

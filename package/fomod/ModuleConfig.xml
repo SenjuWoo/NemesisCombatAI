@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
-  <moduleName>Nemesis Combat AI 3.0.9</moduleName>
+  <moduleName>Nemesis Combat AI 3.1.0</moduleName>
   <requiredInstallFiles>
     <folder source="00 Core" destination="" priority="0" />
   </requiredInstallFiles>
@@ -55,7 +55,7 @@
         <group name="Detected in your load order (ticked and locked = found, greyed out = not installed)" type="SelectAny">
           <plugins order="Explicit">
             <plugin name="For Honor in Skyrim BFCO: keeps the movesets and wins">
-              <description>Ticked and locked: For Honor was detected. Greyed out: it is not active (nothing to do). For Honor wins. Movesets stay with For Honor, and every NPC that For Honor picks as a weapon master (it carries FH's perk) is treated by the Nemesis brain as an Elite fighter and is kept out of Dynamic Grip. Nemesis never touches OAR, perks, parry rules or animation variables.</description>
+              <description>Ticked and locked: For Honor was detected. Greyed out: it is not active (nothing to do). For Honor wins. Movesets stay with For Honor, and every NPC that plays For Honor's movesets (it carries FH's perk and is a named unique or level 50+, For Honor's own rule) is treated by the Nemesis brain as an Elite fighter and is kept out of Dynamic Grip. Nemesis never touches OAR, perks, parry rules or animation variables.</description>
               <conditionFlags>
                 <flag name="SeenForHonor">On</flag>
               </conditionFlags>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.0
+
+A rout is decided once.
+
+- **No more switching between fleeing and attacking.** A rout was re-decided at every re-evaluation. Fighters that ran lost sight of each other, "nobody beside me" ended the rout, they turned back, and the leader's death (it counts for 25 seconds) broke them again, so a band alternated and ended up standing still. A fighter that breaks now keeps running for 12 seconds whatever it sees, and once it rallies it stays in the fight for 30 seconds unless someone else dies beside it. A modelled fight in the host tests (a band whose leader falls, stepped one second at a time) shows 10 changes of mind under the old rule and 2 under the new one (break once, rally once). No played fight has confirmed it yet.
+- **For Honor's own master rule.** For Honor in Skyrim BFCO gives a perk holder its movesets only when it is a named unique or level 50+. Nemesis used the perk alone, so a level-20 Bandit Chief with the perk was treated as Elite and kept out of Dynamic Grip to protect a moveset it never plays. Both now follow For Honor's rule; `ForHonorMasterLevel` moves the level if you changed it in For Honor.
+- **Debug heartbeat.** `Debug=1` adds one log line per tracked enemy every 4 seconds: Confidence, routed, whether the engine has it fleeing, health and combat style. A report now shows a fight as a timeline.
+- **Removed `NemesisCombatAI_KID.ini`.** It tagged every weapon and armor with keywords nothing has read since 3.0.0. The keyword records stay in the plugin, so no FormID moved. KID is no longer needed for anything.
+- The animal check uses the cached race data instead of a keyword lookup per fighter.
+
 ## Repository (2026-11-25)
 
 Documentation only; the plugin, styles plugin, INIs and installer are unchanged (still 3.0.9).
